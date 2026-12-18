@@ -1,0 +1,9 @@
+target_ident,"BETO, Europe-trained","BETO, LatAm-trained","BETO, Europe + 250 LatAm","TF-IDF, Europe-trained","TF-IDF, LatAm-trained"
+black people,62.6,71.0,70.7,56.9,23.4
+disabled people,31.0,37.8,37.0,29.5,23.4
+gay people,31.8,35.7,36.4,29.5,23.4
+indigenous people,29.1,39.5,35.3,28.5,47.5
+jews,44.0,61.2,51.0,32.7,23.4
+no target,90.8,79.0,76.9,91.5,100.0
+trans people,33.1,39.3,40.1,35.5,24.0
+women,35.7,41.5,42.9,27.2,24.2

@@ -1,0 +1,7 @@
+tweets,model,hateful,not_hateful,recall_percent,false_alarm_percent
+no veneco,Europe-trained,31,354,22.6,2.5
+no veneco,Europe + 250 LatAm,31,354,29.0,3.4
+no veneco,LatAm-trained,31,354,19.4,2.5
+mention veneco,Europe-trained,38,27,31.6,7.4
+mention veneco,Europe + 250 LatAm,38,27,52.6,22.2
+mention veneco,LatAm-trained,38,27,73.7,40.7

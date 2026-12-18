@@ -1,0 +1,5 @@
+source,test,test_tweets_with_copy_in_train,macro_f1_all,macro_f1_without_leaked
+europe,europe,9.0,58.3,58.4
+europe,latam,0.0,63.9,63.9
+latam,europe,0.0,55.6,55.6
+latam,latam,6.0,72.9,72.8

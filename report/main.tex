@@ -1,0 +1,295 @@
+% Final report, CS5316 Natural Language Processing (Group 24)
+% Compiles with pdflatex. On Overleaf you can switch to the IEEE class by replacing the
+% preamble below with \documentclass[conference]{IEEEtran}; the body uses only standard commands.
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}
+\usepackage[a4paper,top=19mm,bottom=25mm,left=15mm,right=15mm,columnsep=5mm]{geometry}
+\usepackage{graphicx,booktabs,multirow,amsmath,cite,microtype,enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=footnotesize,labelfont=sc,labelsep=period}
+\captionsetup[table]{labelformat=simple,labelsep=newline,justification=centering,textfont=sc}
+\renewcommand{\thetable}{\Roman{table}}
+\usepackage{titlesec}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\titleformat{\section}{\centering\normalsize\scshape}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\itshape}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\textfloatsep}{8pt}
+\newcommand{\pv}{\textit{p}}
+
+\title{\vspace{-6mm}\LARGE Same Language, Different Hate: Reproducing and Extending Zero-Shot Hate Speech Transfer Across Spanish Variants\\[2mm]
+\large Final Report, CS5316 Natural Language Processing}
+\author{\normalsize Muhammad Daud (25280105), Rizwan Karim (25280048), Sarmad (25280037), Zahra Aslam (25280093)\\
+\normalsize Lahore University of Management Sciences (LUMS), Lahore, Pakistan}
+\date{\vspace{-5mm}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent A word that is harmless in one Spanish-speaking country can be a slur in another, so a hate speech model trained on one variety of Spanish may fail on another. We reproduce the study of Castillo-L\'opez et al.\ on HaSCoSVa-2022, a set of Spanish tweets about immigrants labelled as European or Latin American (LatAm). With the paper's preprocessing, the Spanish model BETO beats multilingual BERT by 5.1 macro-F1 points (paper 3.5), and a model trained on European tweets scores 11.3 points below a LatAm-trained model on LatAm tweets (paper 8.4; 9.0 with our Spanish hashtag splitter). We then add two extensions. First, we add $k$ LatAm tweets to the European training set and compare this with adding the same number of extra European tweets. LatAm data is better by 3.4 points on average ($p < 0.001$), and 200 tweets close 89\% of the gap, while extra European data stops helping after 50 tweets. Second, we study why transfer fails. Most errors are confident misses of hateful tweets, and the largest group contains the regional slur \textit{veneco}. Adding LatAm data teaches the model this word, but it also triples false alarms on harmless tweets that use it. We also explain why the paper's European in-variant score does not reproduce, and test our models on Multilingual HateCheck as an alternate dataset. Our code and results are available at \url{https://github.com/ZahraAslamKhan/cross-variant-hate-speech-es}.
+\end{abstract}
+
+\noindent\textit{Index Terms}---hate speech detection, Spanish variants, cross-variant transfer, BETO, error analysis
+
+\section{Introduction}
+Spanish is spoken in more than twenty countries, and each region has its own words for insulting people. Most hate speech models are trained for ``Spanish'' as one language, so they may miss hate that is written in a variety they did not see in training. Castillo-L\'opez et al.~\cite{castillo2023} studied this problem with HaSCoSVa-2022, a corpus of xenophobia tweets from Spain and Latin America, and with misogyny data. They showed that BETO~\cite{canete2020} beats mBERT~\cite{devlin2019} and that models lose performance when the test tweets come from a different variant.
+
+\textbf{Related work.} Spanish hate speech detection became an active task with shared tasks such as HatEval 2019~\cite{basile2019} and AMI IberEval 2018~\cite{fersini2018}. Plaza-del-Arco et al.~\cite{plaza2021} compared pre-trained models on Spanish hate speech and found that monolingual BETO is stronger than multilingual models. Nozza~\cite{nozza2021} showed that zero-shot transfer of hate speech models between languages fails mostly because the models rely on language-specific swear words and slurs. Castillo-L\'opez et al.~\cite{castillo2023} moved this question from languages to varieties of one language. Functional test suites such as Multilingual HateCheck~\cite{rottger2022} test models on short hand-written cases instead of social media data, and we use its Spanish part as an alternate test set.
+
+The paper leaves two practical questions open. The authors suggest training on several variants, but they do not test how much target-variant data is needed. Their error analysis also stops at error counts and one SHAP example. Our project answers three research questions:
+\begin{itemize}
+\item \textbf{RQ1 (reproduction):} Does BETO beat mBERT, and does performance drop across variants?
+\item \textbf{RQ2 (Novelty 1):} How many LatAm tweets must be added to European training data to close the gap, and is it the LatAm data that helps or just more data?
+\item \textbf{RQ3 (Novelty 2):} Why does the European model fail on LatAm tweets?
+\end{itemize}
+Our main contributions are: (i)~a reproduction of the xenophobia parts of the paper's Tables~2 to~5 and of its misogyny result in Table~2, with five seeds, bootstrap intervals and a TF-IDF baseline; (ii)~a controlled data-addition experiment that separates the effect of variant data from the effect of data size; (iii)~an error analysis that combines prediction confidence, SHAP~\cite{lundberg2017}, nearest neighbours in the model's representation space and a manual review of every hard error; and (iv)~a diagnosis of why our European in-variant score is lower than the paper's.
+
+\section{Methodology}
+\subsection{Data and preprocessing}
+HaSCoSVa-2022 has 4,000 tweets (2,500 European, 1,500 LatAm), of which 13.9\% are xenophobic. We remove 6 exact duplicates. As in the paper, links become \texttt{url} and user names become \texttt{@user}. The paper splits hashtags with \texttt{wordsegment}, which is trained on English and drops letters such as \~n and accented vowels: it turns \#Migraci\'on into ``mi gracin'' and \#refugiados into ``refugia dos''. We wrote a Spanish hashtag splitter instead. It first splits on capital letters (\#D\'iaDelRefugiado becomes ``D\'ia Del Refugiado''). For lower-case hashtags it finds the most likely split with dynamic programming over Spanish word frequencies from the \texttt{wordfreq} package and word counts from the corpus itself, so that regional words like \textit{venecos} are kept whole. All experiments use our splitter; we also run the full-corpus and transfer experiments with the paper's English splitter. Our intermediate report used the English splitter and 3 seeds for the novelty experiments, so some of its numbers differ slightly from the ones below; we point out each difference where it matters.
+
+Each variant is split into 70\% train and 30\% test with stratification, and 20\% of train is kept as a development (dev) set. For transfer experiments the European part is undersampled to the LatAm size, which gives 837/210/450 tweets per variant, close to the paper's 840/210/450. The 560 European training tweets that are left out form a control pool.
+
+\subsection{Models and training}
+We fine-tune mBERT and BETO for 5 epochs and keep the epoch with the best dev macro-F1, as in the paper. Settings not given in the paper are standard: learning rate $2\times10^{-5}$, batch size 32, maximum length 128, 10\% warm-up and mixed precision on one T4 GPU. The authors did not release their code, so all code in this project, including data loading, training and the analysis, was written by us. Every setting is run with 5 seeds. We report mean macro-F1, the standard deviation over seeds, micro-F1, and 95\% bootstrap intervals over test tweets (1,000 resamples, computed per seed and then averaged). As an extra baseline we train a TF-IDF model with word 1--2-grams and character 2--5-grams and a class-balanced logistic regression~\cite{pedregosa2011}, with the regularisation chosen on dev. Note that BETO and mBERT are trained without class weights. For every run we also log precision and recall of the hateful class and the macro-F1 obtained when the decision threshold is tuned on dev.
+
+\subsection{Reproduction experiments}
+\textbf{Exp A} trains both models on the full corpus (paper Table~2). \textbf{Exp M} repeats this for misogyny with MisoCorpus-2020~\cite{garcia2021} (8,383 tweets after removing duplicates). The paper combines three misogyny datasets, but DetMis is not public and AMI IberEval 2018~\cite{fersini2018} was not available in time, so this is a partial check. We obtained MisoCorpus only after our intermediate report, which had left misogyny as future work. \textbf{Exp B} trains BETO on one variant and tests on both (paper Table~3).
+
+\subsection{Diagnosing the European in-variant score}
+Our Europe-to-Europe score was much lower than the paper's, so we ran four checks (\textbf{Exp D}): (1)~the same experiment on two other random splits; (2)~training on the full European split of 1,397 tweets instead of 837; (3)~a class-weighted loss on the 837 tweets; and (4)~re-scoring the saved predictions after removing near-duplicate tweets (retweet-like copies), both repeated copies within a test set and test tweets with a copy in the training set.
+
+\subsection{Novelty 1: bridging the gap with target-variant data}
+We train BETO on the 837 European tweets plus $k$ LatAm tweets taken from the LatAm training split, with $k \in \{50, 100, 150, 200, 250\}$. The $k$ tweets are drawn again for every seed and stratified by label. Model selection uses the European dev set only, so the model never sees LatAm dev or test data. Adding data has two effects at once: the model sees LatAm language, and it also sees more examples. To separate them we run a control in which the $k$ added tweets come from the unused European pool. The same seed and the same $k$ give one matched pair of runs, so we compare the two conditions with a paired test over all 25 pairs and per $k$, and we test whether the score keeps rising with $k$ with a Spearman correlation. We also run the reverse direction (LatAm plus $k$ European tweets) and the same design with the TF-IDF model.
+
+\subsection{Novelty 2: error analysis}
+We call a LatAm test tweet a \textit{hard error} if the European BETO model gets it wrong in all five seeds. For these tweets we study:
+\begin{itemize}
+\item \textbf{Confidence:} the mean predicted probability over the five seeds.
+\item \textbf{Shared errors:} whether the LatAm-trained model also gets the tweet wrong. Such errors are hard in general and are not caused by the variant change.
+\item \textbf{The regional slur:} the test set split into tweets with and without \textit{veneco} (a derogatory word for Venezuelans), with recall and false-alarm rate for the European, LatAm and European plus 250 LatAm models.
+\item \textbf{SHAP:} word-level attributions~\cite{lundberg2017} of all hard errors for the European model and the European plus 250 LatAm model, with sub-word pieces added back into words.
+\item \textbf{Representation space:} the pooled sentence vectors that the classifier uses, shown with t-SNE~\cite{vandermaaten2008}, and the share of hateful tweets among each tweet's 10 nearest neighbours.
+\item \textbf{Manual review:} we read all hard errors and assigned each to one category, including ``possible label error''.
+\end{itemize}
+
+\subsection{Alternate dataset}
+As required by the course brief, we also test on data the paper did not use: the Spanish part of Multilingual HateCheck~\cite{rottger2022}, with 3,745 short hand-written test cases (70\% hateful) about seven target groups. Immigrants are not one of them, so this measures how far our xenophobia models carry over to general hate speech. We apply the saved seed-1 BETO models without further training, and retrain the TF-IDF models on the same splits.
+
+\section{Results and Discussion}
+\subsection{Reproduction (RQ1)}
+\begin{table*}[t]
+\caption{Macro-F1 on the full corpus (mean $\pm$ std over 5 seeds; TF-IDF is a single deterministic run). CI: 95\% bootstrap interval. Paper values in brackets.}
+\label{tab:expA}
+\centering\small
+\begin{tabular}{llccccccc}
+\toprule
+& & \multicolumn{5}{c}{Xenophobia (HaSCoSVa)} & & Misogyny \\
+\cmidrule{3-7}\cmidrule{9-9}
+Model & Hashtag splitter & Macro-F1 (all) & 95\% CI & Micro-F1 & Europe & LatAm & & (MisoCorpus) \\
+\midrule
+mBERT  & English (paper) & 69.3 $\pm$ 2.0 (69.6) & -- & 87.5 & 64.1 & 75.1 & & -- \\
+BETO   & English (paper) & 74.4 $\pm$ 1.8 (73.1) & -- & 88.2 & 72.1 & 77.2 & & -- \\
+\midrule
+mBERT  & Spanish (ours)  & 70.8 $\pm$ 0.9 & [66.7, 74.5] & 87.6 & 65.6 & 76.8 & & 88.8 $\pm$ 0.6 (74.4) \\
+BETO   & Spanish (ours)  & 73.2 $\pm$ 1.5 & [69.3, 76.8] & 87.8 & 70.7 & 76.1 & & 91.6 $\pm$ 0.3 (84.9) \\
+TF-IDF & Spanish (ours)  & 73.4           & [69.6, 76.8] & 87.0 & 70.4 & 77.4 & & 87.3 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:expA} shows that the reproduction holds. With the paper's English hashtag splitter, BETO beats mBERT by 5.1 points (74.4 vs 69.3) on all five paired seeds ($p = 0.005$), a larger margin than the paper's 3.5 (our intermediate report gave 74.4 vs 69.8 with an earlier version of our training code). With our Spanish splitter the margin shrinks to 2.4 points (73.2 vs 70.8, $p = 0.035$), because BETO loses 1.2 points and mBERT gains 1.5. The smaller margin is therefore caused by the preprocessing change, not by the models. With either splitter BETO's advantage comes mainly from the European tweets (+8.0 and +5.1 points); on LatAm tweets the two models are close. For misogyny the direction holds (91.6 vs 88.8, $p < 0.001$) but the size does not: the paper reports +10.5 and a very unstable mBERT (std 7.0), while our mBERT is stable (std 0.6). Our misogyny scores are higher than the paper's, probably because we use one dataset instead of three.
+
+The simple TF-IDF baseline ties BETO on xenophobia (73.4 vs 73.2). HaSCoSVa is a corpus about one topic, and many hateful tweets contain a small set of words such as \textit{veneco} or insults, which word and character n-grams capture well. With fewer than 3,000 training tweets BETO has little room to show its advantage on context, and the TF-IDF model is also helped by its class-balanced loss. The tie does not hold on the larger MisoCorpus (87.3 vs 91.6), and Section~\ref{sec:novelty1} shows that TF-IDF is also less stable when it moves between variants.
+
+\begin{table}[t]
+\caption{Zero-shot transfer between variants: macro-F1 (rows: training variant). BETO: mean $\pm$ std over 5 seeds, 95\% CI below; our Spanish splitter unless noted. Paper values in brackets.}
+\label{tab:expB}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcc}
+\toprule
+Train $\backslash$ Test & Europe & LatAm \\
+\midrule
+BETO, Europe & 58.3 $\pm$ 2.2 (69.6) & 63.9 $\pm$ 1.8 (64.9) \\
+             & \footnotesize [51.7, 64.4] & \footnotesize [57.3, 70.2] \\
+BETO, LatAm  & 55.6 $\pm$ 2.0 (62.8) & 72.9 $\pm$ 2.7 (73.3) \\
+             & \footnotesize [49.7, 61.7] & \footnotesize [67.1, 78.3] \\
+\midrule
+BETO, Europe, English splitter & 57.8 $\pm$ 2.7 & 62.8 $\pm$ 1.6 \\
+BETO, LatAm, English splitter & 56.8 $\pm$ 4.8 & 74.1 $\pm$ 2.7 \\
+\midrule
+TF-IDF, Europe & 64.5 & 57.7 \\
+TF-IDF, LatAm  & 47.6 & 75.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:expB} gives the transfer results. On LatAm tweets, the Europe-trained model scores 9.0 points below the LatAm-trained model (63.9 vs 72.9; paper 8.4). With the paper's English splitter the gap is 11.3 points (62.8 vs 74.1), the same as in our intermediate report, and this gap holds on all three random splits we tried (9.2, 21.9 and 13.2 points for split seeds 42, 7 and 2023, model seeds 1--3). Note that the Europe-trained model scores \textit{higher} on LatAm tweets than on European ones, because its European in-variant score is low; the gap is therefore measured against the in-variant model, as in the paper. For the same reason the other direction shows only a 2.7-point gap. LatAm to LatAm matches the paper (72.9 vs 73.3). The bootstrap intervals are wide (about $\pm$6 points) because each test set has only 58 to 69 hateful tweets.
+
+Keywords explain part of the gap. In European tweets that contain \textit{inmigrantes}, 32\% are labelled hateful, against 9\% in LatAm tweets, while \textit{veneco} and \textit{venecos} occur almost only in LatAm and 66\% and 70\% of the tweets that contain them are hateful.
+
+We also reproduce the paper's Tables~4 and~5. As in the paper, most errors are false negatives: 90\% of the errors that both source models make on European tweets and 94\% on LatAm tweets are missed hate (paper: 81.5\% and 65.7\%). The vocabulary overlap matches closely: European training nouns and adjectives cover 45.2\% of the European test terms and 41.6\% of the LatAm ones (paper 45.3\% and 40.3\%), and LatAm training covers 35.5\% and 48.3\% (paper 36.4\% and 48.1\%).
+
+\begin{table}[t]
+\caption{Exp D: European in-variant diagnostics (BETO, macro-F1 and recall of the hateful class on the 450-tweet European test set unless noted).}
+\label{tab:expD}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+Setting & Macro-F1 & Hate recall \\
+\midrule
+Undersampled (837 tweets), threshold 0.5 & 58.3 & 17.2 \\
+\quad same, threshold tuned on dev & 64.5 & -- \\
+\quad same, class-weighted loss & 63.7 & 40.3 \\
+Full European train (1,397 tweets) & 64.4 & 29.3 \\
+\quad on full European test (750 tweets) & 70.3 & 40.2 \\
+Other splits 7 / 2023 (seeds 1--3) & 59.4 / 65.0 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Why Europe to Europe does not reproduce.} Table~\ref{tab:expD} shows the checks of Exp D. The score stays between 58 and 65 on three different splits, so it is not bad luck with one split. The European models are under-confident: they find only 17\% of the hateful tweets at the default threshold of 0.5, and every seed picks a dev threshold between 0.12 and 0.16. After undersampling there are only 108 hateful training tweets. A class-weighted loss on the same tweets raises recall to 40\% and macro-F1 to 63.7. Training on the full European split gives 64.4 on our test set and 70.3 on the full European test set, which is close to the paper's 69.6. Removing near-duplicates changes the scores by at most 0.1, both for repeated copies within a test set and for the 9 European and 6 LatAm test tweets that have a copy in the training set. We conclude that the gap comes from too few hateful training examples and a small, noisy test set, not from a bug in our setup.
+
+The Spanish hashtag splitter is clearly better at splitting words, but it did not improve the scores: on the full corpus BETO was 1.2 points lower with it, and in the transfer setting the differences went both ways and stayed within seed noise. Hashtags appear in only 670 tweets, so we report this as a negative result.
+
+\subsection{Novelty 1: bridging the gap (RQ2)}\label{sec:novelty1}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{../figures/novelty1_f1_vs_k.pdf}
+\caption{Macro-F1 when $k$ tweets are added to the training data (error bars: std over 5 seeds). Top: European training plus $k$ LatAm tweets (target), $k$ extra European tweets (control) or $k$ LatAm tweets for TF-IDF, tested on LatAm (left) and Europe (right). Bottom: the reverse direction. The dotted line is the in-variant BETO model.}
+\label{fig:novelty1}
+\end{figure*}
+
+\begin{table}[t]
+\caption{Novelty 1: LatAm test macro-F1 for European training plus $k$ LatAm tweets (target) or $k$ extra European tweets (control). Diff.\ and \pv: paired t-test over the 5 matched seeds.}
+\label{tab:novelty1}
+\centering\small
+\begin{tabular}{rcccc}
+\toprule
+$k$ & Target & Control & Diff. & \pv \\
+\midrule
+0   & 63.9 $\pm$ 1.8 & 63.9 $\pm$ 1.8 & -- & -- \\
+50  & 66.7 $\pm$ 2.5 & 66.2 $\pm$ 1.1 & +0.5 & 0.58 \\
+100 & 68.4 $\pm$ 3.8 & 65.8 $\pm$ 2.0 & +2.6 & 0.24 \\
+150 & 67.7 $\pm$ 3.7 & 65.6 $\pm$ 2.7 & +2.2 & 0.068 \\
+200 & 71.9 $\pm$ 1.8 & 65.4 $\pm$ 3.3 & +6.5 & 0.005 \\
+250 & 71.4 $\pm$ 5.2 & 66.3 $\pm$ 1.4 & +5.1 & 0.14 \\
+\midrule
+Pooled & & & +3.4 & 0.0004 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:novelty1} and Table~\ref{tab:novelty1} show the main result. Adding LatAm tweets raises the LatAm score from 63.9 to 71.9 at $k = 200$, which closes 89\% of the 9.0-point gap. About 100 tweets already close half of it. This confirms the preliminary 3-seed result of our intermediate report (86\% of the gap closed at $k = 250$). The control curve rises by 2.3 points with the first 50 extra European tweets and then stays flat at about 66. Over all 25 matched pairs, LatAm data is better by 3.4 points (paired t-test $p = 0.0004$, Wilcoxon $p = 0.0004$) and wins 20 of the 25 pairs. Only the LatAm curve keeps rising with $k$ (Spearman $\rho = 0.54$, $p = 0.006$; control $\rho = 0.01$, $p = 0.96$), and the slopes differ by 2.6 points per 100 tweets ($p = 0.028$). Adding LatAm data does not hurt the European test score, which moves from 58.3 to between 59.8 and 64.2.
+
+The per-$k$ tests are weaker because each has only five seed pairs. The difference is significant at $k = 200$ ($p = 0.005$) but not at $k = 150$ ($p = 0.068$) or $k = 250$ ($p = 0.14$). At $k = 250$ one seed chose its model after epoch 2 on European dev data and scored only 62.6. This shows a limit of our design: the European dev set cannot reward what the model learns from LatAm tweets.
+
+The reverse direction does not give a useful gap to close. With LatAm training plus up to 250 European tweets the European score moves only from 55.6 to 58.1, because the European ceiling itself is low.
+
+The TF-IDF baseline gains even more from LatAm data, from 57.7 to 73.1 at $k = 250$, and ends above BETO. It also falls further than BETO when moving from LatAm to European tweets (47.6, with a hateful recall of only 1.7\%). A model that only sees words gains the most once it sees the right words, which suggests that a large part of the variant gap is about vocabulary.
+
+\subsection{Novelty 2: why transfer fails (RQ3)}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../figures/novelty2_probability_histogram.pdf}
+\caption{Mean predicted probability (5 seeds) for the 69 hateful LatAm test tweets. The European model puts most of them near zero.}
+\label{fig:hist}
+\end{figure}
+
+The European BETO model makes 47 hard errors on the 450 LatAm test tweets. 41 of them are missed hateful tweets, and 37 of these have a mean predicted probability below 0.2 (Fig.~\ref{fig:hist}). So the model does not hesitate on them; it treats them as clearly harmless. The representation space agrees (Fig.~\ref{fig:tsne}): only 18\% of the 10 nearest neighbours of these tweets are hateful, which is close to the 10\% for harmless LatAm tweets and far from the 52\% for hateful LatAm tweets that the model does catch. In the LatAm-trained model the same tweets have 36\% hateful neighbours, and many of them move into the hateful cluster.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{../figures/novelty2_tsne.pdf}
+\caption{t-SNE of the pooled sentence representations of the European and LatAm test tweets (seed-1 models). Circles mark the 47 hard errors of the Europe-trained model on LatAm tweets. In the Europe-trained model they lie among non-hateful tweets; in the LatAm-trained model many move into the hateful cluster on the right.}
+\label{fig:tsne}
+\end{figure*}
+
+Table~\ref{tab:veneco} splits the LatAm test set by the word \textit{veneco}. It never appears in European training data, and 21 of the 47 hard errors contain it. After adding 250 LatAm tweets, recall on hateful \textit{veneco} tweets rises from 32\% to 53\%, while recall on other hateful tweets only moves from 23\% to 29\%. SHAP confirms this: the mean attribution of \textit{veneco} in the missed tweets moves from $-0.04$ (no effect) to $+1.86$ (a strong push towards hate). However, the same word also causes false alarms. On the 27 harmless tweets that use \textit{veneco}, the false-alarm rate triples from 7\% to 22\%, and the LatAm-trained model flags 41\% of them. So the model partly learns the word and not the intent, and this shortcut already exists in models trained on LatAm data. Adding 250 LatAm tweets raises the probability of 22 of the 47 hard errors above 0.3, but only 8 of them cross the 0.5 threshold and become correct. Table~\ref{tab:examples} shows three examples.
+
+\begin{table}[t]
+\caption{LatAm test set split by the word \textit{veneco} (majority vote over 5 seeds). Rec.: recall of hateful tweets; FA: false-alarm rate on harmless tweets, in \%.}
+\label{tab:veneco}
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{With \textit{veneco}} & \multicolumn{2}{c}{Without} \\
+& \multicolumn{2}{c}{(38 hate / 27 not)} & \multicolumn{2}{c}{(31 / 354)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Model & Rec. & FA & Rec. & FA \\
+\midrule
+Europe-trained      & 31.6 & 7.4  & 22.6 & 2.5 \\
+Europe + 250 LatAm  & 52.6 & 22.2 & 29.0 & 3.4 \\
+LatAm-trained       & 73.7 & 40.7 & 19.4 & 2.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Example hard errors (all labelled hateful). $p_{Eu}$ and $p_{+250}$: mean hate probability of the European model and of the European plus 250 LatAm model.}
+\label{tab:examples}
+\centering\small
+\begin{tabular}{p{5.0cm}cc}
+\toprule
+Tweet & $p_{Eu}$ & $p_{+250}$ \\
+\midrule
+\textit{Largo de aqu\'i veneco hp} (``get out of here, veneco'' + insult) & 0.15 & 0.76 \\
+\textit{Por eso merecen ser llamados Venecos} (``that is why they deserve to be called venecos'') & 0.23 & 0.85 \\
+\textit{Bicitaxista sin\'onimo de gamin y veneco} (``rickshaw driver means street kid and veneco'') & 0.01 & 0.01 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Not every hard error is a variant problem. The LatAm-trained model also gets 28 of the 47 wrong, 19 of them in every seed. Our manual review (one annotator, so the groups are indicative only) gives the following groups: regional slur \textit{veneco} (21), implicit stereotype or exclusion without a slur (7), possible label error (6), other regional words such as \textit{chamo} or \textit{niche} (4), explicit insult without a regional slur (3), false alarm on swear words or crime words (3) and tweets that need more context (3). The possible label errors include harmless-labelled tweets that mock Venezuelans and hateful-labelled tweets that only criticise a government. This agrees with the paper's note that all annotators were Latin American. Finally, the share of words unseen in European training is only slightly higher in missed hateful tweets than in caught ones (32\% vs 27\%, $p = 0.26$), so unseen words alone do not explain the errors; one specific word does most of the work. This revises our intermediate report, which read the same difference (33\% vs 29\% on 46 hard errors, without a significance test) as support for the unseen-vocabulary explanation.
+
+\subsection{Alternate dataset}
+\begin{table}[t]
+\caption{Zero-shot results on Multilingual HateCheck (Spanish), seed-1 models, threshold 0.5. FA: false-alarm rate on non-hateful cases, in \%.}
+\label{tab:hatecheck}
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Model & Macro-F1 & Hate recall & FA \\
+\midrule
+BETO, Europe-trained      & 40.8 & 20.6 & 8.4 \\
+BETO, LatAm-trained       & 48.4 & 33.9 & 17.4 \\
+BETO, Europe + 250 LatAm  & 46.6 & 30.1 & 14.0 \\
+TF-IDF, Europe-trained    & 37.0 & 16.8 & 10.6 \\
+TF-IDF, LatAm-trained     & 29.3 & 7.2  & 6.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:hatecheck} shows that all models do poorly on HateCheck: the best macro-F1 is 48.4 and most hateful cases are missed. This is expected, since our models learned hate against immigrants from tweets with only 14\% hateful examples, while HateCheck targets other groups and is 70\% hateful. Still, the ranking agrees with our main results. The LatAm-trained model is best, and adding 250 LatAm tweets to European training raises the score from 40.8 to 46.6, so the added data helps beyond the LatAm test set. BETO is clearly better than TF-IDF here (by 4 to 19 points), even though the two tie on HaSCoSVa. This supports our view that the TF-IDF tie comes from topic keywords that do not carry over to new data. Accuracy is highest for hateful cases about black people (63\% to 71\% for BETO), the target closest to the racist part of xenophobia.
+
+\subsection{Limitations}
+For misogyny we only had MisoCorpus without variant labels, so we could not run the misogyny transfer experiment. The test sets are small, so per-$k$ tests have low power. SHAP, t-SNE and the HateCheck test use one seed per model, and the manual error categories come from a single annotator. The TF-IDF baseline uses class-balanced weights and BETO does not. Model selection on source-variant dev data can pick weak epochs for the mixed training sets. All numbers come from one complete run of our final notebook; runs with the English splitter reproduced our earlier run exactly, while several runs with the Spanish splitter moved by up to about one point, most likely because the splitter depends on the installed \texttt{wordfreq} word lists. None of the conclusions changed. The whole project used about 1.7 GPU hours on a T4.
+
+\section{Conclusion}
+We reproduced the main findings of Castillo-L\'opez et al.\ on HaSCoSVa-2022. With the paper's preprocessing BETO beats mBERT by 5.1 points; our Spanish hashtag splitter, although linguistically better, narrows this margin to 2.4 points and does not improve the scores. A European model scores 9 to 11 points below a LatAm model on LatAm tweets, depending on the hashtag splitter. Our European in-variant score was lower than the paper's, and we showed that this comes from too few hateful training tweets and an under-confident model; more data or a class-weighted loss recovers most of it. Our first extension shows that the gap can be closed cheaply: 200 LatAm tweets close 89\% of it, while the same number of extra European tweets does not help after the first 50. Our second extension shows how this works. The European model confidently misses LatAm hate, and the largest group of misses uses the regional slur \textit{veneco}. Added LatAm data teaches the model this word, but it also teaches it to flag harmless tweets that use the word. In short, the paper showed that hate detection drops between Spanish variants; we showed that a few hundred target-variant tweets fix most of the drop, and that the fix works mainly by learning regional slurs, which brings its own false alarms. Future work could add harmless examples of regional slurs to training, select models on a small mixed dev set, and test the misogyny transfer once variant labels are available.
+
+\footnotesize
+\begin{thebibliography}{99}
+\setlength{\itemsep}{0pt}
+\bibitem{castillo2023} G.~Castillo-L\'opez, A.~Riabi, and D.~Seddah, ``Analyzing zero-shot transfer scenarios across Spanish variants for hate speech detection,'' in \textit{Proc.\ Tenth Workshop on NLP for Similar Languages, Varieties and Dialects (VarDial)}, 2023, pp.~1--13.
+\bibitem{canete2020} J.~Ca\~nete, G.~Chaperon, R.~Fuentes, J.-H.~Ho, H.~Kang, and J.~P\'erez, ``Spanish pre-trained BERT model and evaluation data,'' in \textit{PML4DC Workshop at ICLR}, 2020.
+\bibitem{devlin2019} J.~Devlin, M.-W.~Chang, K.~Lee, and K.~Toutanova, ``BERT: Pre-training of deep bidirectional transformers for language understanding,'' in \textit{Proc.\ NAACL-HLT}, 2019, pp.~4171--4186.
+\bibitem{nozza2021} D.~Nozza, ``Exposing the limits of zero-shot cross-lingual hate speech detection,'' in \textit{Proc.\ ACL-IJCNLP}, 2021, pp.~907--914.
+\bibitem{basile2019} V.~Basile et al., ``SemEval-2019 Task 5: Multilingual detection of hate speech against immigrants and women in Twitter,'' in \textit{Proc.\ SemEval}, 2019, pp.~54--63.
+\bibitem{plaza2021} F.~M.~Plaza-del-Arco, M.~D.~Molina-Gonz\'alez, L.~A.~Ure\~na-L\'opez, and M.~T.~Mart\'in-Valdivia, ``Comparing pre-trained language models for Spanish hate speech detection,'' \textit{Expert Systems with Applications}, vol.~166, 2021.
+\bibitem{rottger2022} P.~R\"ottger, H.~Seelawi, D.~Nozza, Z.~Talat, and B.~Vidgen, ``Multilingual HateCheck: Functional tests for multilingual hate speech detection models,'' in \textit{Proc.\ Workshop on Online Abuse and Harms (WOAH)}, 2022, pp.~154--169.
+\bibitem{lundberg2017} S.~M.~Lundberg and S.-I.~Lee, ``A unified approach to interpreting model predictions,'' in \textit{Advances in Neural Information Processing Systems}, 2017.
+\bibitem{garcia2021} J.~A.~Garc\'ia-D\'iaz, M.~C\'anovas-Garc\'ia, R.~Colomo-Palacios, and R.~Valencia-Garc\'ia, ``Detecting misogyny in Spanish tweets. An approach based on linguistics features and word embeddings,'' \textit{Future Generation Computer Systems}, vol.~114, pp.~506--518, 2021.
+\bibitem{fersini2018} E.~Fersini, P.~Rosso, and M.~Anzovino, ``Overview of the task on automatic misogyny identification at IberEval 2018,'' in \textit{Proc.\ IberEval@SEPLN}, 2018, pp.~214--228.
+\bibitem{pedregosa2011} F.~Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol.~12, pp.~2825--2830, 2011.
+\bibitem{vandermaaten2008} L.~van der Maaten and G.~Hinton, ``Visualizing data using t-SNE,'' \textit{Journal of Machine Learning Research}, vol.~9, pp.~2579--2605, 2008.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,9 @@
+model,source,test,macro_f1,std,micro_f1,hate_precision,hate_recall,hate_f1,tuned_macro_f1,runs,ci_lo,ci_hi,paper
+BETO,europe,europe,58.3,2.2,86.1,41.1,17.2,24.2,64.5,5,51.7,64.4,69.6
+BETO,europe,latam,63.9,1.8,85.4,54.7,27.0,36.0,66.1,5,57.3,70.2,64.9
+BETO,latam,europe,55.6,2.0,85.6,35.4,13.4,19.1,58.5,5,49.7,61.7,62.8
+BETO,latam,latam,72.9,2.7,86.6,57.7,51.0,53.6,73.4,5,67.1,78.3,73.3
+TF-IDF,europe,europe,64.5,,84.7,39.6,36.2,37.8,66.3,1,57.6,70.4,
+TF-IDF,europe,latam,57.7,,82.0,35.0,20.3,25.7,61.4,1,51.7,63.4,
+TF-IDF,latam,europe,47.6,,85.6,11.1,1.7,3.0,56.4,1,45.5,51.1,
+TF-IDF,latam,latam,75.7,,88.2,63.8,53.6,58.3,77.0,1,70.0,81.0,

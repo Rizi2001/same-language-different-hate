@@ -1,0 +1,6 @@
+model,macro_f1,hate_recall,false_alarm_percent
+"BETO, Europe-trained",40.8,20.6,8.4
+"BETO, LatAm-trained",48.4,33.9,17.4
+"BETO, Europe + 250 LatAm",46.6,30.1,14.0
+"TF-IDF, Europe-trained",37.0,16.8,10.6
+"TF-IDF, LatAm-trained",29.3,7.2,6.2

@@ -1,0 +1,8 @@
+manual_category,tweets,missed_hate,fixed_by_bridged_model
+explicit insult or dehumanising word,3,3,1
+false alarm: profanity or crime words,3,0,1
+implicit: stereotype or exclusion,7,7,1
+needs context,3,3,0
+"other regional slur or demonym (chamo, niche)",4,4,0
+possible label error,6,3,0
+regional slur: veneco,21,21,5

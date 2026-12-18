@@ -1,0 +1,4 @@
+model,test,macro_f1,std,micro_f1,hate_precision,hate_recall,hate_f1,tuned_macro_f1,runs,ci_lo,ci_hi,paper
+BETO,misogyny,91.6,0.3,91.8,91.3,89.9,90.6,91.6,5,90.5,92.6,84.9
+TF-IDF,misogyny,87.3,,87.6,87.1,84.3,85.7,87.4,1,86.0,88.7,
+mBERT,misogyny,88.8,0.6,89.0,88.1,86.7,87.4,88.7,5,87.5,90.0,74.4

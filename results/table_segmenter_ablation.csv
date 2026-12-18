@@ -1,0 +1,13 @@
+,,,,mean,mean,std,std,difference
+segmenter,,,,english,spanish,english,spanish,spanish - english
+exp,model,source,test,,,,,
+A,BETO,all,all,74.4,73.2,1.8,1.5,-1.2
+A,BETO,all,europe,72.1,70.7,2.8,3.7,-1.4
+A,BETO,all,latam,77.2,76.1,0.7,1.5,-1.1
+A,mBERT,all,all,69.3,70.8,2.0,0.9,1.5
+A,mBERT,all,europe,64.1,65.6,3.4,2.2,1.5
+A,mBERT,all,latam,75.1,76.8,1.6,1.8,1.7
+B,BETO,europe,europe,57.8,58.3,2.7,2.2,0.5
+B,BETO,europe,latam,62.8,63.9,1.6,1.8,1.1
+B,BETO,latam,europe,56.8,55.6,4.8,2.0,-1.2
+B,BETO,latam,latam,74.1,72.9,2.7,2.7,-1.2
